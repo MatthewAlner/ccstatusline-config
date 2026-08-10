@@ -3,6 +3,9 @@
   "module": "index.ts",
   "type": "module",
   "private": true,
+  "scripts": {
+    "export-config": "bun run build-scrips/export-verbose.ts"
+  },
   "devDependencies": {
     "@types/bun": "latest"
   },

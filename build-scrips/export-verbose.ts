@@ -1,17 +1,77 @@
 #!/usr/bin/env bun
 
 import { dirname, resolve } from "node:path";
+import { readdir } from "node:fs/promises";
 
 const repoRoot = resolve(dirname(import.meta.dir));
+const configsRoot = resolve(repoRoot, "src");
+const selectedFolder = await selectConfigFolder();
 const exportPath = resolve(
-  repoRoot,
-  "src",
-  "verbose",
+  configsRoot,
+  selectedFolder,
   "ccstatusline-config.json",
 );
 
 const delay = (milliseconds: number) =>
   new Promise((resolveDelay) => setTimeout(resolveDelay, milliseconds));
+
+async function selectConfigFolder(): Promise<string> {
+  const entries = await readdir(configsRoot, { withFileTypes: true }).catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    },
+  );
+  const folders = entries
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort((left, right) => left.localeCompare(right));
+
+  console.log("Choose a ccstatusline configuration to export:");
+  for (const [index, folder] of folders.entries()) {
+    console.log(`  ${index + 1}. Overwrite ${folder}`);
+  }
+  console.log(`  ${folders.length + 1}. Add a new subfolder`);
+
+  while (true) {
+    const answer = prompt("Selection:");
+    if (answer === null) {
+      console.error("Export cancelled.");
+      globalThis.process.exit(1);
+    }
+
+    const selection = Number(answer.trim());
+    if (selection >= 1 && selection <= folders.length) {
+      return folders[selection - 1]!;
+    }
+    if (selection === folders.length + 1) {
+      return promptForNewFolder(folders);
+    }
+
+    console.log("Enter one of the listed numbers.");
+  }
+}
+
+function promptForNewFolder(existingFolders: string[]): string {
+  while (true) {
+    const answer = prompt("New subfolder name:");
+    if (answer === null) {
+      console.error("Export cancelled.");
+      globalThis.process.exit(1);
+    }
+
+    const folder = answer.trim();
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(folder)) {
+      console.log(
+        "Use letters, numbers, dots, underscores, or hyphens; start with a letter or number.",
+      );
+    } else if (existingFolders.includes(folder)) {
+      console.log("That subfolder already exists; select it from the list instead.");
+    } else {
+      return folder;
+    }
+  }
+}
 
 let output = "";
 let stage: "loading" | "opening-export" | "entering-path" | "exporting" | "done" =
@@ -63,7 +123,7 @@ async function enterExportPath(currentTerminal: Bun.Terminal) {
   currentTerminal.write("\r");
 }
 
-const process = Bun.spawn(["ccstatusline"], {
+const childProcess = Bun.spawn(["ccstatusline"], {
   cwd: repoRoot,
   terminal,
 });
@@ -72,7 +132,7 @@ const timeout = setTimeout(() => {
   terminal.write("\x03");
 }, 20_000);
 
-const exitCode = await process.exited;
+const exitCode = await childProcess.exited;
 clearTimeout(timeout);
 terminal.close();
 
